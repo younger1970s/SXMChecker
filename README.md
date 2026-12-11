@@ -122,6 +122,11 @@ check found, or `Unknown` when no check has produced one yet.
 - **Click a row** to check that ID again: it goes into the Radio ID field and the
   check starts at once.
 - The arrow keys move the highlight and **Enter** checks the highlighted ID.
+- **Remove** takes the highlighted ID out of the list; the **Delete** key does the
+  same. Nothing is checked. The ID stays out, even when a check for it was still
+  running: a finished check only writes a date for an ID the list still holds.
+- **Clear history** at the bottom of the Recent menu still empties the whole
+  list, and this window follows at once.
 - The check runs in the main window, so this window can stay open while you work
   down a list. The row keeps its place when the list refreshes after a check.
 - The list is the same `history.json` the Recent menu uses, so the two always

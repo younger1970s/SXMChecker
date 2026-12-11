@@ -321,6 +321,20 @@ def remember_expiry(radio_id, end_date, *, path=None):
     return _write_history([front] + entries, path=path)
 
 
+def remove_radio_id(radio_id, *, path=None):
+    """Drop one ID from the saved list and return the new list.
+
+    An ID that is not in the list leaves it exactly as it was, so a stale
+    window cannot empty or reorder the file by accident.
+    """
+    rid = normalize_id(radio_id or "")
+    entries = load_history(path)
+    kept = [entry for entry in entries if entry["id"] != rid]
+    if len(kept) == len(entries):
+        return entries
+    return _write_history(kept, path=path)
+
+
 # ---------------------------------------------------------------------------
 # Settings: fonts, result-box size and theme
 # ---------------------------------------------------------------------------
@@ -1076,6 +1090,20 @@ def run_selftest(out_path=None):
         expect("invalid ids are not remembered",
                ids(load_history(store)) == ["NEW12345", "ABC12345", "ZZ999999"],
                str(load_history(store)))
+        remove_radio_id("abc12345", path=store)
+        expect("an id can be removed from the saved list",
+               ids(load_history(store)) == ["NEW12345", "ZZ999999"],
+               str(load_history(store)))
+        expect("removing an id keeps it out of the file",
+               "ABC12345" not in store.read_text(encoding="utf-8"))
+        remove_radio_id("NOTHERE1", path=store)
+        expect("removing an id that is not saved changes nothing",
+               ids(load_history(store)) == ["NEW12345", "ZZ999999"],
+               str(load_history(store)))
+        remove_radio_id("bad", path=store)
+        expect("removing junk changes nothing",
+               ids(load_history(store)) == ["NEW12345", "ZZ999999"],
+               str(load_history(store)))
         expect("a missing history file is not an error",
                load_history(Path(tmp) / "absent.json") == [])
         store.write_text("{ not json", encoding="utf-8")
@@ -1601,6 +1629,11 @@ class CheckerApp:
         self.radio_var.set(normalize_id(radio_id))
         self.start_check()
 
+    def forget_saved(self, radio_id):
+        """Remove one Radio ID from the saved list and from the Recent menu."""
+        self.history = remove_radio_id(radio_id)
+        self._refresh_history_menu()
+
     def _set_detail(self, text):
         self.detail.configure(state="normal")
         self.detail.delete("1.0", "end")
@@ -1741,7 +1774,10 @@ class CheckerApp:
         self.check_button.configure(state="normal")
         self.last = result
         self._paint(result)
-        if result.ok and result.radio_id:
+        # A row removed while its own check was running must stay removed, so the
+        # finished check only writes a date for an ID the list still holds.
+        if result.ok and result.radio_id and any(entry["id"] == result.radio_id
+                                                 for entry in self.history):
             self._remember_expiry(result.radio_id, result.end_date)
         self.root.after(120, self._poll)
 
@@ -2095,12 +2131,17 @@ class SavedIDsDialog:
         self.tree.bind("<ButtonRelease-1>", self._clicked)
         self.tree.bind("<<TreeviewSelect>>", self._remember_selection)
         self.tree.bind("<Return>", self._check_selected)
+        # On the window, not the list: Delete works wherever the focus sits in it.
+        self.window.bind("<Delete>", self._remove_selected)
 
         self.buttons = tk.Frame(self.frame)
         self.buttons.grid(row=3, column=0, sticky="ew", pady=(10, 0))
         self.count = tk.Label(self.buttons, anchor="w")
         self.count.pack(side="left")
         ttk.Button(self.buttons, text="Close", command=self.close).pack(side="right")
+        self.remove_button = ttk.Button(self.buttons, text="Remove",
+                                        command=self._remove_selected, state="disabled")
+        self.remove_button.pack(side="right", padx=(0, 6))
 
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.window.bind("<Escape>", lambda _event: self.close())
@@ -2114,6 +2155,14 @@ class SavedIDsDialog:
         chosen = self.tree.focus()
         if chosen:
             self.selected = chosen
+        self._enable_remove()
+
+    def _enable_remove(self):
+        """Remove only works on a row that is actually highlighted."""
+        if self.tree.selection():
+            self.remove_button.state(["!disabled"])
+        else:
+            self.remove_button.state(["disabled"])
 
     def _clicked(self, event):
         """Check the row under the pointer: a click is the whole action."""
@@ -2127,6 +2176,15 @@ class SavedIDsDialog:
         row = self.tree.focus() or self.selected
         if row:
             self.app.check_saved(row)
+
+    def _remove_selected(self, _event=None):
+        """Take the highlighted ID out of the saved list. It is not checked."""
+        selection = self.tree.selection()
+        row = selection[0] if selection else self.selected
+        if not row:
+            return
+        self.selected = None
+        self.app.forget_saved(row)
 
     def alive(self):
         return bool(self.window.winfo_exists())
@@ -2153,7 +2211,8 @@ class SavedIDsDialog:
         self.title.configure(bg=theme["window"], fg=self.app._accent(),
                              font=self.app._ui_font(4, "bold"))
         self.note.configure(bg=theme["window"], fg=theme["muted"], font=self.app._ui_font(),
-                            text="Click a Radio ID to check it again." if rows else
+                            text="Click a Radio ID to check it again. Remove drops the "
+                                 "highlighted ID." if rows else
                                  "No saved Radio IDs yet. Check one and it is saved here.")
         self.count.configure(bg=theme["window"], fg=theme["muted"], font=self.app._ui_font(-1),
                              text=f"{len(rows)} saved ID" + ("" if len(rows) == 1 else "s")
@@ -2167,6 +2226,7 @@ class SavedIDsDialog:
             self.tree.selection_set(self.selected)
             self.tree.focus(self.selected)
             self.tree.see(self.selected)
+        self._enable_remove()
         self._centre()
 
     def _centre(self):
