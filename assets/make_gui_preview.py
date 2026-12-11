@@ -131,6 +131,9 @@ def main():
         the form. The app drives no browser of its own.</li>
     <li><b>Settings</b> - opens the panel described below; the gear next to it
         follows the theme's accent.</li>
+    <li><b>Saved IDs</b> - opens a window with every saved Radio ID in a
+        scrollable list. A click on a row checks that ID again, <b>Remove</b> (or
+        the Delete key) takes the highlighted ID off the list.</li>
     <li><b>Clear</b> / <b>Copy result</b> - reset the form, or copy the shown
         result to the clipboard.</li>
   </ul>
@@ -140,10 +143,11 @@ def main():
   <h2>Recent</h2>
   <p><b>Recent</b> lists the Radio IDs you have checked or requested a signal
      for, newest first, each with the <b>expiry date the last check found</b>;
-     pick one to drop it straight into the field. The list is remembered between
-     runs in <code>%APPDATA%\\SXMChecker\\history.json</code> (up to 15 IDs), and
-     <b>Clear history</b> at the bottom of the menu removes it - including the
-     file's contents.</p>
+     pick one to drop it straight into the field. The menu shows the newest 15 of
+     the <b>100</b> IDs the list keeps; the <b>Saved IDs</b> window shows them all.
+     The list is remembered between runs in
+     <code>%APPDATA%\\SXMChecker\\history.json</code>, and <b>Clear history</b> at
+     the bottom of the menu removes it - including the file's contents.</p>
   <p>The Radio ID field is sized for a VIN (17 characters, the longest ID
      accepted), and <b>Recent</b> takes the width that frees up. The menu itself
      is monospaced and pads the ID to that same width, so the expiries line up in

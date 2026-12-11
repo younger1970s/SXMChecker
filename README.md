@@ -9,6 +9,11 @@ A small standalone GUI that does two things with a Radio ID:
    SiriusXM's official refresh page in your browser and puts the Radio ID on the
    clipboard, ready to paste into the form.
 
+It also remembers the Radio IDs you have checked. **Recent** in the form row
+drops the newest 15 back into the field, and the **Saved IDs** window lists all
+100 of them, where one click checks an ID again and **Remove** takes it off the
+list.
+
 It extracts the subscription check from the companion dealer CLI (`SxmClient.check`),
 wraps it in a Tkinter GUI, and packages it so end users **do not need Python
 installed**.
@@ -251,7 +256,7 @@ The build script installs its own requirements first; for a manual install use
 | `assets/make_icon_preview.py` | Builds `icon_preview.html` showing every embedded size and how Windows draws them. |
 | `assets/settings_gear_*.png` | The Settings gear in a dark and a light tone, at 20 px and 32 px. |
 | `assets/make_settings_icon.py` | Regenerates the gear artwork (needs Pillow; run by hand). |
-| `screenshot.png` / `screenshot-settings.png` / `preview.html` | Captures of the running GUI - as it starts, and with the Settings panel open on a dark theme. |
+| `screenshot.png` / `screenshot-settings.png` / `preview.html` | Captures of the running GUI - a finished check, and the Settings panel open on a dark theme. |
 | `assets/make_gui_preview.py` | Rebuilds `preview.html` from the captures, inlining the images and reading the theme names from the app. |
 
 ## Icon
