@@ -24,7 +24,9 @@ subscription - renewal / trial activation is intentionally out of scope.
 
 Recently used Radio IDs are remembered between runs and offered in a "Recent"
 dropdown for one-click reuse, each with the expiry date the last check found
-("Unknown" when no check has produced one). The list is a plain local file
+("Unknown" when no check has produced one). A "Saved Radio IDs" window lists the
+whole saved set with a scrollbar, and a click on a row checks that ID again. The
+list is a plain local file
 (``%APPDATA%\SXMChecker\history.json`` on Windows); nothing is sent anywhere.
 
 Only the Python standard library plus ``requests`` is required. ``build_exe.py``
@@ -186,7 +188,8 @@ def png_size(path):
 # "Unknown" until a check produces a date.
 
 HISTORY_RELATIVE = "history.json"
-HISTORY_LIMIT = 15          # newest first; older entries fall off the end
+HISTORY_LIMIT = 100         # newest first; older entries fall off the end
+RECENT_MENU_LIMIT = 15      # the Recent drop-down stays short; the Saved window shows all
 UNKNOWN_EXPIRY = "Unknown"
 RADIO_ID_MIN = 8            # a Radio ID, or a 12-digit id
 VIN_LENGTH = 17             # a VIN is the longest input, so nothing needs to be wider
@@ -1024,6 +1027,10 @@ def run_selftest(out_path=None):
            and not valid_radio_id(sample_vin + "2"),
            f"VIN_LENGTH={VIN_LENGTH}")
 
+    expect("the Recent menu stays short while the saved list keeps more",
+           RECENT_MENU_LIMIT <= HISTORY_LIMIT and RECENT_MENU_LIMIT >= 5,
+           f"menu={RECENT_MENU_LIMIT} saved={HISTORY_LIMIT}")
+
     def ids(entries):
         return [entry["id"] for entry in entries]
 
@@ -1305,10 +1312,13 @@ class CheckerApp:
         self.settings = load_settings()      # fonts, result-box size, theme
         self.theme = theme_of(self.settings)
         self.dialog = None
+        self.saved = None                    # the Saved Radio IDs window, when open
         self.images = {}                     # Tk drops PhotoImages with no reference
 
         root.title("SiriusXM Radio ID Checker")
-        root.minsize(560, 470)
+        # Wide enough for the form row and the action row (Check ... Saved IDs,
+        # Settings, progress bar); narrower just clips them off the right edge.
+        root.minsize(796, 470)
         apply_window_icon(root)          # window title bar, taskbar and dialogs
 
         main = ttk.Frame(root, padding=14)
@@ -1358,6 +1368,7 @@ class CheckerApp:
                    command=self.open_signal_page).pack(side="left", padx=(6, 0))
         ttk.Button(actions, text="Clear", command=self.clear).pack(side="left", padx=6)
         ttk.Button(actions, text="Copy result", command=self.copy_result).pack(side="left")
+        ttk.Button(actions, text="Saved IDs", command=self.open_saved_ids).pack(side="left", padx=(6, 0))
         self.progress = ttk.Progressbar(actions, mode="indeterminate", length=120)
         self.progress.pack(side="right")
         self.settings_button = ttk.Button(actions, text="Settings", compound="left",
@@ -1438,6 +1449,16 @@ class CheckerApp:
                                        self.settings["interfaceSize"]))
         except Exception:
             pass
+        # The Saved window's list is a Treeview, whose row height does not follow
+        # the font, so a large interface font would clip its rows.
+        try:
+            from tkinter import font as tkfont
+            line = tkfont.Font(root=self.root,
+                               font=(self.settings["interfaceFont"],
+                                     self.settings["interfaceSize"])).metrics("linespace")
+            style.configure("Treeview", rowheight=line + 8)
+        except Exception:
+            pass
         if style.theme_use() != "clam":
             return          # the native look cannot be recoloured, so leave it be
         theme = self.theme
@@ -1469,6 +1490,16 @@ class CheckerApp:
                   bordercolor=[("focus", accent)])
         style.configure("TProgressbar", background=accent, troughcolor=theme["trough"],
                         bordercolor=theme["trough"], lightcolor=accent, darkcolor=accent)
+        style.configure("Treeview", background=theme["text_bg"], fieldbackground=theme["text_bg"],
+                        foreground=theme["text_fg"], bordercolor=theme["border"],
+                        lightcolor=theme["panel"], darkcolor=theme["panel"])
+        style.configure("Treeview.Heading", background=theme["button_bg"],
+                        foreground=theme["button_fg"], bordercolor=theme["border"],
+                        lightcolor=theme["button_bg"], darkcolor=theme["button_bg"],
+                        relief="flat")
+        style.map("Treeview", background=[("selected", theme["menu_active_bg"])],
+                  foreground=[("selected", theme["menu_active_fg"])])
+        style.map("Treeview.Heading", background=[("active", theme["border"])])
         # A combobox's pop-down is a classic Listbox, so it is themed by options.
         self.root.option_add("*TCombobox*Listbox.background", theme["menu_bg"])
         self.root.option_add("*TCombobox*Listbox.foreground", theme["menu_fg"])
@@ -1541,6 +1572,8 @@ class CheckerApp:
             self._set_status("Enter a Radio ID and press Check.", *self._status_colours("idle"))
         if self.dialog is not None and self.dialog.alive():
             self.dialog.refresh()
+        if self.saved is not None and self.saved.alive():
+            self.saved.refresh()
         if save:
             save_settings(self.settings)
         return self.settings
@@ -1553,6 +1586,21 @@ class CheckerApp:
         self.dialog = SettingsDialog(self)
         return self.dialog
 
+    def open_saved_ids(self):
+        """Open the Saved Radio IDs window, or raise it when it is already up."""
+        if self.saved is not None and self.saved.alive():
+            self.saved.focus()
+            return self.saved
+        self.saved = SavedIDsDialog(self)
+        return self.saved
+
+    def check_saved(self, radio_id):
+        """Check a saved Radio ID again: load it into the field and run the check."""
+        if self.busy:
+            return
+        self.radio_var.set(normalize_id(radio_id))
+        self.start_check()
+
     def _set_detail(self, text):
         self.detail.configure(state="normal")
         self.detail.delete("1.0", "end")
@@ -1560,12 +1608,14 @@ class CheckerApp:
         self.detail.configure(state="disabled")
 
     def _refresh_history_menu(self):
-        """Rebuild the Recent dropdown from the remembered Radio IDs."""
+        """Rebuild the Recent dropdown and the Saved window from the history."""
+        if self.saved is not None and self.saved.alive():
+            self.saved.refresh()
         self.history_menu.delete(0, "end")
         if not self.history:
             self.history_menu.add_command(label="(no recent Radio IDs)", state="disabled")
             return
-        for entry in self.history:
+        for entry in self.history[:RECENT_MENU_LIMIT]:
             self.history_menu.add_command(label=history_label(entry),
                                           command=lambda rid=entry["id"]: self._use_recent(rid))
         self.history_menu.add_separator()
@@ -1898,6 +1948,229 @@ class SettingsDialog:
 
     def _centre(self):
         """Keep the panel over the main window as sizes change."""
+        self.window.update_idletasks()
+        parent = self.app.root
+        left = parent.winfo_rootx() + max(0, (parent.winfo_width() - self.window.winfo_width()) // 2)
+        top = parent.winfo_rooty() + max(0, (parent.winfo_height() - self.window.winfo_height()) // 3)
+        self.window.geometry(f"+{left}+{top}")
+
+
+class _ListScrollbar:
+    """A slim scrollbar drawn in the theme's own colours.
+
+    ttk's clam look paints its scrollbars from fixed images and the classic Tk
+    scrollbar is drawn by Windows, so neither follows a dark theme. This one is a
+    canvas: the thumb follows the list, a click or a drag moves it, and the wheel
+    and the arrow keys keep working on the list itself.
+    """
+
+    WIDTH = 12
+    MIN_THUMB = 22
+
+    def __init__(self, parent, tk, widget):
+        self.tk = tk
+        self.widget = widget
+        self.first, self.last = 0.0, 1.0
+        self.drag_from = 0
+        self.colours = ("#666666", "#f0f0f0")
+        self.canvas = tk.Canvas(parent, width=self.WIDTH, highlightthickness=0,
+                                borderwidth=0, takefocus=0, background=self.colours[1])
+        self.canvas.bind("<ButtonPress-1>", self._press)
+        self.canvas.bind("<B1-Motion>", self._drag)
+        self.canvas.bind("<Configure>", lambda _event: self._draw())
+        self.canvas.bind("<MouseWheel>", self._wheel)
+        widget.configure(yscrollcommand=self._moved)
+
+    def recolour(self, thumb, trough):
+        """Take the current theme's thumb and trough colours."""
+        self.colours = (thumb, trough)
+        self.canvas.configure(background=trough)
+        self._draw()
+
+    # -- drawing ----------------------------------------------------------
+
+    def _fits(self):
+        """True when the whole list is on screen, so there is nothing to show."""
+        return self.last - self.first >= 0.999
+
+    def _height(self):
+        return max(1, self.canvas.winfo_height())
+
+    def _thumb(self):
+        height = self._height()
+        top = round(self.first * height)
+        bottom = round(self.last * height)
+        bottom = min(max(bottom, top + self.MIN_THUMB), height - 1)
+        top = min(max(0, top), bottom - self.MIN_THUMB)
+        return top, bottom
+
+    def _draw(self):
+        canvas = self.canvas
+        canvas.delete("all")
+        if self._fits():
+            return                  # the whole list is visible: no thumb needed
+        top, bottom = self._thumb()
+        canvas.create_rectangle(2, top, self.WIDTH - 2, bottom,
+                                fill=self.colours[0], outline=self.colours[0])
+
+    def _moved(self, first, last):
+        """Called by the list as it scrolls."""
+        self.first, self.last = float(first), float(last)
+        self._draw()
+
+    # -- input ------------------------------------------------------------
+
+    def _press(self, event):
+        if self._fits():
+            return
+        top, bottom = self._thumb()
+        self.drag_from = event.y - top if top <= event.y <= bottom else (bottom - top) // 2
+        self._jump(event.y)
+
+    def _drag(self, event):
+        if not self._fits():
+            self._jump(event.y)
+
+    def _jump(self, y):
+        """Put the thumb under the pointer."""
+        share = (y - self.drag_from) / self._height()
+        self.widget.yview_moveto(min(1.0, max(0.0, share)))
+
+    def _wheel(self, event):
+        self.widget.yview_scroll(-1 if event.delta > 0 else 1, "units")
+
+
+class SavedIDsDialog:
+    """Every saved Radio ID in one scrollable list; a click checks it again.
+
+    The Recent drop-down is a shortcut for the newest few IDs; this window shows
+    the whole saved list, newest first, with the expiry the last check found. A
+    click loads the ID into the main window and starts a fresh check, so a
+    routine re-check takes one click instead of retyping the ID. It reads and
+    writes the same history.json the Recent menu uses, so nothing is stored
+    twice. The check itself runs in the main window, so this one can stay open
+    while you work down a list.
+    """
+
+    COLUMNS = (("id", "Radio ID"), ("end", "Expires"))
+    WIDTHS = {"id": 160, "end": 150}
+
+    def __init__(self, app):
+        import tkinter as tk
+        from tkinter import ttk
+
+        self.app = app
+        self.tk = tk
+        self.selected = None
+
+        self.window = tk.Toplevel(app.root)
+        self.window.title("Saved Radio IDs")
+        self.window.minsize(340, 260)
+        self.window.transient(app.root)
+        apply_window_icon(self.window)
+
+        self.frame = tk.Frame(self.window, padx=14, pady=12)
+        self.frame.pack(fill="both", expand=True)
+        self.frame.columnconfigure(0, weight=1)
+        self.frame.rowconfigure(2, weight=1)
+
+        self.title = tk.Label(self.frame, text="Saved Radio IDs", anchor="w")
+        self.title.grid(row=0, column=0, sticky="w")
+        self.note = tk.Label(self.frame, anchor="w", justify="left")
+        self.note.grid(row=1, column=0, sticky="w", pady=(2, 8))
+
+        holder = tk.Frame(self.frame)
+        holder.grid(row=2, column=0, sticky="nsew")
+        holder.columnconfigure(0, weight=1)
+        holder.rowconfigure(0, weight=1)
+        self.tree = ttk.Treeview(holder, columns=[key for key, _text in self.COLUMNS],
+                                 show="headings", selectmode="browse")
+        for key, text in self.COLUMNS:
+            self.tree.heading(key, text=text, anchor="w")
+            self.tree.column(key, width=self.WIDTHS[key], minwidth=70, anchor="w",
+                             stretch=key == "id")
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        self.scroll = _ListScrollbar(holder, tk, self.tree)
+        self.scroll.canvas.grid(row=0, column=1, sticky="ns")
+        self.tree.bind("<ButtonRelease-1>", self._clicked)
+        self.tree.bind("<<TreeviewSelect>>", self._remember_selection)
+        self.tree.bind("<Return>", self._check_selected)
+
+        self.buttons = tk.Frame(self.frame)
+        self.buttons.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        self.count = tk.Label(self.buttons, anchor="w")
+        self.count.pack(side="left")
+        ttk.Button(self.buttons, text="Close", command=self.close).pack(side="right")
+
+        self.window.protocol("WM_DELETE_WINDOW", self.close)
+        self.window.bind("<Escape>", lambda _event: self.close())
+        self.refresh()
+        self._centre()
+
+    # -- behaviour --------------------------------------------------------
+
+    def _remember_selection(self, _event=None):
+        """Keep the highlighted ID so a refresh leaves the list where it was."""
+        chosen = self.tree.focus()
+        if chosen:
+            self.selected = chosen
+
+    def _clicked(self, event):
+        """Check the row under the pointer: a click is the whole action."""
+        row = self.tree.identify_row(event.y)
+        if row:
+            self.selected = row
+            self.app.check_saved(row)
+
+    def _check_selected(self, _event=None):
+        """Check the highlighted ID (keyboard users reach it with Return)."""
+        row = self.tree.focus() or self.selected
+        if row:
+            self.app.check_saved(row)
+
+    def alive(self):
+        return bool(self.window.winfo_exists())
+
+    def focus(self):
+        self.window.deiconify()
+        self.window.lift()
+        self.window.focus_force()
+
+    def close(self):
+        self.window.destroy()
+        if self.app.saved is self:
+            self.app.saved = None
+
+    # -- painting ---------------------------------------------------------
+
+    def refresh(self):
+        """Show the saved list as it is now, in the current theme."""
+        theme = self.app.theme
+        rows = self.app.history
+        for widget in (self.frame, self.buttons):
+            widget.configure(bg=theme["window"])
+        self.window.configure(bg=theme["window"])
+        self.title.configure(bg=theme["window"], fg=self.app._accent(),
+                             font=self.app._ui_font(4, "bold"))
+        self.note.configure(bg=theme["window"], fg=theme["muted"], font=self.app._ui_font(),
+                            text="Click a Radio ID to check it again." if rows else
+                                 "No saved Radio IDs yet. Check one and it is saved here.")
+        self.count.configure(bg=theme["window"], fg=theme["muted"], font=self.app._ui_font(-1),
+                             text=f"{len(rows)} saved ID" + ("" if len(rows) == 1 else "s")
+                             if rows else "")
+        self.scroll.recolour(theme["muted"], theme["panel"])
+        self.tree.delete(*self.tree.get_children())
+        for entry in rows:
+            self.tree.insert("", "end", iid=entry["id"],
+                             values=(entry["id"], entry["endDate"] or UNKNOWN_EXPIRY))
+        if self.selected and self.selected in {entry["id"] for entry in rows}:
+            self.tree.selection_set(self.selected)
+            self.tree.focus(self.selected)
+            self.tree.see(self.selected)
+        self._centre()
+
+    def _centre(self):
+        """Keep the window over the main one as the saved list changes size."""
         self.window.update_idletasks()
         parent = self.app.root
         left = parent.winfo_rootx() + max(0, (parent.winfo_width() - self.window.winfo_width()) // 2)

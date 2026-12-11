@@ -77,8 +77,9 @@ box: it takes any leftover width and grows as the window does.
   `DEMO0001 - expires 2099-10-01`. Until a check has produced a date it reads
   `SAMPLE03 - Unknown`. The menu is monospaced and pads the ID to a VIN's width,
   so the dates line up in one column however long the IDs are.
-- Reusing an ID moves it back to the top, duplicates collapse, and the list stops
-  at **15** entries, dropping the oldest.
+- Reusing an ID moves it back to the top, duplicates collapse, and the list keeps
+  **100** entries, dropping the oldest. The **Recent** menu shows the newest
+  **15**; the **Saved IDs** window shows the whole list.
 - **Clear history** at the bottom of the menu empties the list.
 
 It is stored per user, so every Windows account keeps its own list:
@@ -111,6 +112,21 @@ one saved with a byte-order mark. On
 Linux/macOS the folder falls back to `$XDG_DATA_HOME/SXMChecker` or
 `~/.sxm_checker`. The list is a convenience only and holds no credentials; the
 command line (`--check`, `--signal`) never touches it.
+
+## Saved Radio IDs window (click a row to re-check)
+
+**Saved IDs** in the button row opens a window with every saved Radio ID in a
+scrollable list, newest first. Each row shows the ID and the expiry date the last
+check found, or `Unknown` when no check has produced one yet.
+
+- **Click a row** to check that ID again: it goes into the Radio ID field and the
+  check starts at once.
+- The arrow keys move the highlight and **Enter** checks the highlighted ID.
+- The check runs in the main window, so this window can stay open while you work
+  down a list. The row keeps its place when the list refreshes after a check.
+- The list is the same `history.json` the Recent menu uses, so the two always
+  agree; nothing is stored twice. The window holds no credentials.
+- **Close** or **Escape** closes the window.
 
 ## Settings (fonts, theme, box size)
 
@@ -302,7 +318,7 @@ python assets/make_settings_icon.py    # rewrites the four gear PNGs
   checks that it resolved **and** that the file really contains native 16 px and
   32 px frames, so a broken build or a flattened icon is caught immediately.
 - **The Recent list is kept per Windows user**, in
-  `%APPDATA%\SXMChecker\history.json` (up to 15 IDs, each with its expiry or
+  `%APPDATA%\SXMChecker\history.json` (up to 100 IDs, each with its expiry or
   `Unknown`). It holds Radio IDs and expiry dates only — no credentials, no
   account details — and **Clear history** empties it. Delete that file if you
   would rather leave no trace at all.
