@@ -310,6 +310,13 @@ python -m pip install pillow
 python assets/make_settings_icon.py    # rewrites the four gear PNGs
 ```
 
+### Icon mockups
+
+[icon-mockups/](icon-mockups/) holds six early icon concepts and
+`contact-sheet.jpg`, which shows them side by side. They are reference images
+only. The app does not load them, and the build does not bundle them. The icon
+in use is still `assets/sxm_icon.ico`.
+
 ## Notes & limitations
 
 - **No credentials in this code.** There are no app keys, secrets or tokens in
