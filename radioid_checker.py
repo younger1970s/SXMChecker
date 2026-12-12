@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """SiriusXM Radio ID Checker - standalone GUI.
 
-Extracted from the dealer CLI's subscription check
-(``sxm_api.SxmClient.check`` in the Bs-SXM-Dealer / Siriusxm project).
-
 The check POSTs a radio ID to the SiriusXM "care" registration endpoint and
 returns the subscription plans on file:
 

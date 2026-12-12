@@ -14,9 +14,8 @@ drops the newest 15 back into the field, and the **Saved IDs** window lists all
 100 of them, where one click checks an ID again and **Remove** takes it off the
 list.
 
-It extracts the subscription check from the companion dealer CLI (`SxmClient.check`),
-wraps it in a Tkinter GUI, and packages it so end users **do not need Python
-installed**.
+It wraps the subscription check in a Tkinter GUI and packages it so end users
+**do not need Python installed**.
 
 > **Not included on purpose:** renewal and trial activation. Enabling a
 > non-active Radio ID (adding or extending a trial/subscription) sends a dealer
